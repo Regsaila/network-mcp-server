@@ -1,0 +1,7 @@
+mcp
+netmiko
+langchain
+langchain-anthropic
+langchain-mcp-adapters
+langgraph
+python-dotenv
