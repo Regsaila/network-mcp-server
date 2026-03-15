@@ -5,30 +5,29 @@ A Model Context Protocol (MCP) server that exposes tools for managing a Cisco IO
 ---
 
 ## Architecture
-
 ```
-Claude Agent (agent.py)
+Claude Agent (agent_socket.py)
        │
-       │  MCP (stdio)
+       │  LangChain Tools (direct)
        ▼
-Network MCP Server (server.py)
+Socket Telnet Layer
        │
        │  Telnet (console port)
        ▼
 Cisco IOS Router (GNS3 / c7200)
 ```
 
-- **agent.py** — LangChain + LangGraph ReAct agent that loads tools from the MCP server
-- **server.py** — FastMCP server exposing 7 network tools via stdio transport
-- **Netmiko** — handles the telnet connection to the router console port
+- **agent_socket.py** — LangChain + LangGraph ReAct agent with 7 built-in network tools
+- **server.py** — FastMCP server exposing the same tools via MCP stdio transport
+- **Socket Telnet** — raw Python socket connection to GNS3 console port (no SSH required)
 
 ---
 
 ## Lab Environment
 
-- **Simulator:** GNS3 with Cisco c7200 IOS router
-- **Connection:** Telnet to GNS3 console port (127.0.0.1:5016)
-- **No SSH/IP needed** — connects directly via GNS3's console port
+- **Simulator:** GNS3 with Cisco c7200 IOS router (IOS 15.2(4)S3)
+- **Connection:** Raw socket telnet to GNS3 console port (127.0.0.1:5016)
+- **No SSH or network bridging needed** — connects directly via GNS3's console port
 
 ---
 
@@ -75,52 +74,75 @@ DEVICE_PORT=5016
 ```
 
 ### 5. Start your GNS3 router
-Make sure your Cisco IOS router is running in GNS3 and note its console port number.
+- Open GNS3 and start the Cisco c7200 router
+- Note the console port number (right-click router → Properties)
+- Update `DEVICE_PORT` in `.env` if different from 5016
 
 ### 6. Run the agent
 ```bash
-python agent.py
+python agent_socket.py
 ```
 
 ---
 
-## Example Interactions
-
+## Example Conversation
 ```
+🌐 NetBot — Network Engineer AI Agent
+   Powered by Claude + LangChain + Socket Telnet
+   Type 'quit' to exit.
+
+Testing connection to router...
+✅ Connected!
+
 You: What device am I connected to?
-NetBot: [calls get_device_info]
-        You're connected to R1, a Cisco 7200 VXR running IOS 15.2(4)S3.
-        Uptime is 2 hours, 14 minutes.
+NetBot: You're connected to R1, a Cisco 7200 Series router running IOS 15.2(4)S3
+        with the Advanced Enterprise feature set. Uptime is 43 minutes.
 
 You: Show me all the interfaces
-NetBot: [calls get_interfaces]
-        FastEthernet0/0 — 10.0.0.100/24 — up/up
-        GigabitEthernet1/0 — unassigned — admin down
-        GigabitEthernet2/0 — unassigned — admin down
+NetBot: Here's the current interface status:
 
-You: Configure GigabitEthernet1/0 with IP 10.1.1.1/24
-NetBot: [calls configure_interface]
-        ✅ Applied IP 10.1.1.1 255.255.255.0 to GigabitEthernet1/0
-        Interface is now up/up.
+        Interface           IP Address    Status    Protocol
+        FastEthernet0/0     10.0.0.100    up        up
+        GigabitEthernet1/0  unassigned    admin dn  down
+        GigabitEthernet2/0  unassigned    admin dn  down
+        GigabitEthernet3/0  unassigned    admin dn  down
+        GigabitEthernet4/0  unassigned    admin dn  down
 
-You: Verify the routing table
-NetBot: [calls get_routes]
-        C  10.0.0.0/24 is directly connected, FastEthernet0/0
-        C  10.1.1.0/24 is directly connected, GigabitEthernet1/0
+You: Show me the routing table
+NetBot: The router has one connected route:
+        C  10.0.0.0/24 via FastEthernet0/0
+        L  10.0.0.100/32 (local)
+        No default gateway is set.
+
+You: Configure GigabitEthernet1/0 with IP address 10.1.1.1 and subnet mask 255.255.255.0
+NetBot: ✅ GigabitEthernet1/0 successfully configured with 10.1.1.1/24.
+        Interface is now up/up. Configuration saved to memory.
+
+You: Show me the interfaces again to verify the change
+NetBot: Change verified!
+        Interface           IP Address    Status    Protocol
+        FastEthernet0/0     10.0.0.100    up        up
+        GigabitEthernet1/0  10.1.1.1      up        up  ✅
+        GigabitEthernet2/0  unassigned    admin dn  down
+        GigabitEthernet3/0  unassigned    admin dn  down
+        GigabitEthernet4/0  unassigned    admin dn  down
+
+You: quit
+NetBot: Goodbye! 👋
 ```
 
 ---
 
 ## Security Considerations
 
-- Credentials stored in `.env` — never hardcoded
+- API key and device credentials stored in `.env` — never hardcoded
 - All tool inputs validated with regex before sending to device
 - Write tools verify changes were applied after execution
 - `.env` and `venv/` excluded from version control via `.gitignore`
-- Console-only access — no network exposure required
+- Console-only access — no network exposure required, no open ports
 
 ---
 
 ## Reflection
 
-Building this MCP server taught me how the Model Context Protocol creates a clean separation between the AI agent and the tools it uses. The most interesting part was realizing that the agent reads tool docstrings to decide when and how to use each tool — writing clear, specific descriptions is as important as writing the tool logic itself. The hardest part was getting the network connectivity working between Windows, GNS3, and the router; the solution was to bypass SSH entirely and connect directly via the GNS3 console port using Netmiko's telnet driver. If I had more time, I would add OSPF neighbor monitoring, interface traffic statistics, and ACL management tools.
+Building this MCP server taught me how the Model Context Protocol creates a clean separation between the AI agent and the tools it uses. The most interesting part was seeing the ReAct loop in action — the agent reads tool descriptions to decide when to call each tool, reasons over the output, then decides what to do next, all without manual instruction. The hardest part was getting reliable connectivity between Windows, GNS3, and the Cisco router — SSH and Netmiko both failed due to Python 3.13 compatibility and Windows networking limitations, so the solution was to bypass them entirely and connect directly via raw Python sockets to GNS3's console port. If I had more time, I would add OSPF neighbor monitoring, interface traffic statistics, ACL management tools, and a web UI for the agent.
